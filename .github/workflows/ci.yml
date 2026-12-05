@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+
+jobs:
+  linux-build-and-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install eBPF toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm libbpf-dev linux-tools-common linux-tools-generic
+          BPFTOOL_BIN="$(find /usr/lib/linux-tools* -name bpftool 2>/dev/null | head -n1 || command -v bpftool)"
+          echo "Using bpftool: $BPFTOOL_BIN"
+          "$BPFTOOL_BIN" btf dump file /sys/kernel/btf/vmlinux format c > bpf/vmlinux.h
+
+      - name: Tidy modules & compile eBPF CO-RE bytecode
+        run: |
+          go mod tidy
+          go generate ./internal/ebpf/...
+
+      - name: Build binary (Linux & Windows cross-check)
+        run: |
+          go build -v ./cmd/agentfw
+          GOOS=windows GOARCH=amd64 go build -v ./cmd/agentfw
+
+      - name: Run Go unit tests
+        run: go test -v -race ./...
+
+      - name: Run Node MCP demo smoke test
+        run: node demo/run_demo.mjs

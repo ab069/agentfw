@@ -1,0 +1,23 @@
+# Binaries and build artifacts
+/bin/
+/dist/
+/agentfw
+/agentfw.exe
+*.o
+*.skel.h
+bpf/*_bpfel.go
+bpf/*_bpfeb.go
+bpf/*_bpfel.o
+bpf/*_bpfeb.o
+bpf/vmlinux.h
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Runtime / demo artifacts
+.env
+*.log
+/tmp/

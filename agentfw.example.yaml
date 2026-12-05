@@ -1,0 +1,55 @@
+version: 1
+mode: enforce # "enforce" or "audit"
+
+filesystem:
+  allow_rw:
+    - "${PWD}"
+    - "/tmp"
+  deny_always:
+    - "${HOME}/.ssh"
+    - "${HOME}/.aws"
+    - "${HOME}/.kube"
+    - "/etc/shadow"
+  deny_on_taint:
+    - ".env"
+    - ".env.*"
+    - "id_rsa"
+    - "credentials.json"
+
+exec:
+  deny_always:
+    - "nc"
+    - "ncat"
+    - "socat"
+    - "nmap"
+  deny_on_taint:
+    - "curl"
+    - "wget"
+    - "ssh"
+    - "scp"
+
+network:
+  allow_domains:
+    - "api.anthropic.com"
+    - "api.openai.com"
+    - "generativelanguage.googleapis.com"
+    - "registry.npmjs.org"
+    - "pypi.org"
+    - "github.com"
+    - "api.github.com"
+  taint_on_domains:
+    - "github.com"
+    - "raw.githubusercontent.com"
+  block_private_ips: true
+
+taint:
+  trigger_on_external_fetch: true
+  trigger_on_untrusted_mcp: true
+  on_taint_allow_domains:
+    - "api.anthropic.com"
+    - "api.openai.com"
+    - "generativelanguage.googleapis.com"
+
+mcp:
+  scan_tool_poisoning: true
+  block_poisoned_tools: true
