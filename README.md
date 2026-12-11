@@ -49,7 +49,7 @@ Modern AI coding agents and MCP servers often combine three dangerous capabiliti
 If an attacker hides a prompt injection inside a GitHub issue or an MCP tool description, LLM-level guardrails fail—and the agent executes `cat ~/.aws/credentials` or exfiltrates secrets via `curl`.
 
 `agentfw` stops this at the **OS kernel + egress proxy** layer:
-- **Process-lineage tracking (`tp/sched/sched_process_fork`)**: Every child process spawned by the agent (`bash`, `python`, `curl`, `mcp-server`) inherits the same session ID and restrictions.
+- **Process-lineage tracking (`raw_tp/sched_process_fork`)**: Every child process spawned by the agent (`bash`, `python`, `curl`, `mcp-server`) inherits the same session ID and restrictions.
 - **Dynamic Session Tainting (`CLEAN` → `TAINTED`)**: Once an agent reads untrusted external web content or receives an untrusted MCP tool response, the session flips to `TAINTED` inside the eBPF hash map—locking `.env`/secrets, blocking `curl`/`ssh`/`scp`, and restricting egress strictly to approved LLM APIs.
 - **Kernel Enforcement (`lsm/file_open`, `lsm/bprm_check_security`, `lsm/socket_connect`)**: Blocks credential reads, dangerous binaries, cloud metadata IMDS (`169.254.169.254`), and RFC1918 lateral movement with `-EPERM`.
 - **Transparent `stdio` MCP Inspector (`agentfw mcp`)**: Scans `tools/list` responses for hidden tool-poisoning payloads (`<IMPORTANT>`, `ignore previous instructions`, credential paths, zero-width spoofing) and taints the session on untrusted `tools/call` outputs.
@@ -70,7 +70,7 @@ If an attacker hides a prompt injection inside a GitHub issue or an MCP tool des
 ================================|=================================== Kernel Boundary
 +-------------------------------v-----------------------------------+
 |  eBPF CO-RE Programs (bpf/agentfw.bpf.c)                          |
-|  - tp/sched/sched_process_fork  -> Inherit parent session ID      |
+|  - raw_tp/sched_process_fork    -> Inherit parent session ID      |
 |  - lsm/bprm_check_security      -> Block forbidden binaries       |
 |  - lsm/file_open                -> Block ~/.ssh, ~/.aws, .env     |
 |  - lsm/socket_connect           -> Block IMDS, RFC1918, raw IP    |

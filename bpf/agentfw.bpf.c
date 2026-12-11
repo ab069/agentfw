@@ -3,7 +3,10 @@
 // SPDX-License-Identifier: MIT
 // Kernel-level runtime firewall and session taint enforcement for AI agents.
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wmissing-declarations"
 #include "vmlinux.h"
+#pragma clang diagnostic pop
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 #include <bpf/bpf_core_read.h>
@@ -213,21 +216,24 @@ static __always_inline int rule_triggers(__u8 rule, __u8 taint)
 	return 0;
 }
 
-SEC("tp/sched/sched_process_fork")
-int handle_fork(struct trace_event_raw_sched_process_fork *ctx)
+SEC("raw_tp/sched_process_fork")
+int handle_fork(struct bpf_raw_tracepoint_args *ctx)
 {
-	__u32 parent_pid = ctx->parent_pid;
-	__u32 child_pid = ctx->child_pid;
+	/* Read the tasks directly so the trace event's string layout can vary. */
+	struct task_struct *parent = (struct task_struct *)ctx->args[0];
+	struct task_struct *child = (struct task_struct *)ctx->args[1];
+	__u32 parent_pid = BPF_CORE_READ(parent, pid);
 
 	__u64 *sid = bpf_map_lookup_elem(&pid_session_map, &parent_pid);
 	if (!sid)
 		return 0;
 
 	__u64 session_id = *sid;
+	__u32 child_pid = BPF_CORE_READ(child, pid);
 	bpf_map_update_elem(&pid_session_map, &child_pid, &session_id, BPF_ANY);
 
 	__u8 taint = get_taint_state(session_id);
-	emit_event(session_id, child_pid, taint, HOOK_FORK, ACTION_ALLOW, ctx->child_comm);
+	emit_event(session_id, child_pid, taint, HOOK_FORK, ACTION_ALLOW, child->comm);
 	return 0;
 }
 

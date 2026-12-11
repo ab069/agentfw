@@ -54,7 +54,10 @@ func NewManager(cfg *policy.Config, proxyPort uint16) (*Manager, error) {
 }
 
 func (m *Manager) attachHooks() error {
-	lFork, err := link.Tracepoint("sched", "sched_process_fork", m.objs.HandleFork, nil)
+	lFork, err := link.AttachRawTracepoint(link.RawTracepointOptions{
+		Name:    "sched_process_fork",
+		Program: m.objs.HandleFork,
+	})
 	if err != nil {
 		return fmt.Errorf("attach sched_process_fork: %w", err)
 	}
