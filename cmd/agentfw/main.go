@@ -123,7 +123,7 @@ mcp:
 func runWrapped(args []string) int {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	policyPath := fs.String("policy", defaultPolicyPath(), "path to agentfw.yaml")
-	useLandlock := fs.Bool("landlock", false, "apply rootless Landlock filesystem sandbox fallback")
+	useLandlock := fs.Bool("landlock", false, "also confine the agent with Landlock (rootless filesystem allow-list)")
 	_ = fs.Parse(args)
 
 	cmdArgs := fs.Args()
@@ -163,9 +163,13 @@ func runWrapped(args []string) int {
 	var proxyPort uint16
 	_, _ = fmt.Sscanf(proxyAddr, "127.0.0.1:%d", &proxyPort)
 
-	mgr, ebpfErr := ebpf.NewManager(cfg, proxyPort)
+	mgr, ebpfErr := ebpf.NewManager(cfg, proxyPort, sid)
 	if ebpfErr != nil {
-		fmt.Fprintf(os.Stderr, "[agentfw] eBPF LSM unavailable (%v) — running with egress proxy\n", ebpfErr)
+		if cfg.IsEnforce() && !*useLandlock {
+			fmt.Fprintf(os.Stderr, "agentfw: eBPF LSM unavailable (%v); refusing to run in enforce mode with no kernel enforcement. Pass --landlock for the rootless filesystem sandbox, or set mode: audit.\n", ebpfErr)
+			return 1
+		}
+		fmt.Fprintf(os.Stderr, "[agentfw] eBPF LSM unavailable (%v) — file deny, exec and socket rules are off\n", ebpfErr)
 	} else {
 		defer mgr.Close()
 		fmt.Fprintf(os.Stderr, "[agentfw] eBPF LSM active (mode=%s, proxy=%s)\n", cfg.Mode, proxyAddr)
@@ -189,7 +193,7 @@ func runWrapped(args []string) int {
 		"AGENTFW_SESSION="+fmt.Sprintf("%d", sid),
 	)
 
-	if ebpfErr != nil && *useLandlock {
+	if *useLandlock {
 		err = startWithLandlock(cmd, cfg)
 	} else {
 		err = cmd.Start()
@@ -197,11 +201,6 @@ func runWrapped(args []string) int {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "agentfw: start %q: %v\n", cmdArgs[0], err)
 		return 1
-	}
-	if mgr != nil {
-		if err := mgr.RegisterSession(uint32(cmd.Process.Pid), sid); err != nil {
-			fmt.Fprintf(os.Stderr, "[agentfw] warn: register pid %d: %v\n", cmd.Process.Pid, err)
-		}
 	}
 
 	if err := cmd.Wait(); err != nil {
@@ -221,6 +220,10 @@ func startWithLandlock(cmd *exec.Cmd, cfg *policy.Config) error {
 		// thread and let it retire when this goroutine returns.
 		runtime.LockOSThread()
 		if err := sandbox.ApplyLandlock(cfg); err != nil {
+			if cfg.IsEnforce() {
+				started <- fmt.Errorf("Landlock unavailable, refusing to run in enforce mode: %w", err)
+				return
+			}
 			fmt.Fprintf(os.Stderr, "[agentfw] Landlock skipped: %v\n", err)
 		} else {
 			fmt.Fprintln(os.Stderr, "[agentfw] Landlock sandbox active")

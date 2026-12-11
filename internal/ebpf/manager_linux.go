@@ -7,9 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"syscall"
 
 	"github.com/ab069/agentfw/internal/policy"
-	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/link"
 	"github.com/cilium/ebpf/ringbuf"
 	"github.com/cilium/ebpf/rlimit"
@@ -23,7 +24,8 @@ type Manager struct {
 }
 
 // NewManager loads the compiled CO-RE eBPF objects, populates policy maps, and attaches hooks.
-func NewManager(cfg *policy.Config, proxyPort uint16) (*Manager, error) {
+// Every process this agentfw process forks from then on, and all its descendants, joins sessionID.
+func NewManager(cfg *policy.Config, proxyPort uint16, sessionID uint64) (*Manager, error) {
 	if err := rlimit.RemoveMemlock(); err != nil {
 		return nil, fmt.Errorf("remove memlock rlimit: %w", err)
 	}
@@ -34,7 +36,7 @@ func NewManager(cfg *policy.Config, proxyPort uint16) (*Manager, error) {
 	}
 
 	m := &Manager{objs: objs}
-	if err := m.ApplyPolicy(cfg, proxyPort); err != nil {
+	if err := m.ApplyPolicy(cfg, proxyPort, sessionID); err != nil {
 		_ = m.Close()
 		return nil, err
 	}
@@ -63,7 +65,11 @@ func (m *Manager) attachHooks() error {
 	}
 	m.links = append(m.links, lFork)
 
-	lExit, err := link.Tracepoint("sched", "sched_process_exit", m.objs.HandleExit, nil)
+	// Raw tracepoints attach by name, without tracefs, so containers need no extra mounts.
+	lExit, err := link.AttachRawTracepoint(link.RawTracepointOptions{
+		Name:    "sched_process_exit",
+		Program: m.objs.HandleExit,
+	})
 	if err != nil {
 		return fmt.Errorf("attach sched_process_exit: %w", err)
 	}
@@ -90,7 +96,12 @@ func (m *Manager) attachHooks() error {
 	return nil
 }
 
-func (m *Manager) ApplyPolicy(cfg *policy.Config, proxyPort uint16) error {
+func (m *Manager) ApplyPolicy(cfg *policy.Config, proxyPort uint16, sessionID uint64) error {
+	// The fork hook recognizes agentfw by its PID within this PID namespace.
+	var ns syscall.Stat_t
+	if err := syscall.Stat("/proc/self/ns/pid", &ns); err != nil {
+		return fmt.Errorf("stat pid namespace: %w", err)
+	}
 	var enforce uint8
 	if cfg.IsEnforce() {
 		enforce = 1
@@ -104,6 +115,10 @@ func (m *Manager) ApplyPolicy(cfg *policy.Config, proxyPort uint16) error {
 		BlockPrivateIPs:          blockPriv,
 		BlockDirectEgressOnTaint: 1,
 		ProxyPort:                proxyPort,
+		LauncherTgid:             uint32(os.Getpid()),
+		SessionID:                sessionID,
+		PidnsDev:                 uint64(ns.Dev),
+		PidnsIno:                 uint64(ns.Ino),
 	}
 	var zero uint32
 	if err := m.objs.ConfigMap.Put(&zero, &pc); err != nil {
@@ -124,17 +139,6 @@ func (m *Manager) ApplyPolicy(cfg *policy.Config, proxyPort uint16) error {
 		}
 	}
 
-	return nil
-}
-
-func (m *Manager) RegisterSession(pid uint32, sessionID uint64) error {
-	if err := m.objs.PidSessionMap.Put(&pid, &sessionID); err != nil {
-		return fmt.Errorf("register pid %d -> session %d: %w", pid, sessionID, err)
-	}
-	taint := TaintClean
-	if err := m.objs.SessionTaintMap.Update(&sessionID, &taint, ebpf.UpdateNoExist); err != nil && !errors.Is(err, ebpf.ErrKeyExist) {
-		return fmt.Errorf("init session taint %d: %w", sessionID, err)
-	}
 	return nil
 }
 

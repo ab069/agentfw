@@ -46,6 +46,12 @@ type PolicyConfig struct {
 	Reserved                 uint8
 	ProxyPort                uint16
 	Pad                      uint16
+	// agentfw's own PID inside its PID namespace; processes it forks join SessionID.
+	LauncherTgid uint32
+	Pad2         uint32
+	SessionID    uint64
+	PidnsDev     uint64
+	PidnsIno     uint64
 }
 
 func MakeNameKey(s string) NameKey {
