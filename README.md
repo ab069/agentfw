@@ -30,8 +30,9 @@ The demo creates two readable files in a temporary directory. It runs Python
 through `agentfw run --landlock` with only the `allowed/` fixture directory in
 `filesystem.allow_rw`. The same process reads the first file and receives
 `EACCES` from Linux on the second. An unexpected result exits with an error.
-If the CLI reports `Landlock skipped`, check that your kernel and execution
-environment enable Landlock. The script removes its fixtures on exit.
+If the CLI refuses to run because Landlock is unavailable, check that your
+kernel and execution environment enable Landlock. The script removes its
+fixtures on exit.
 
 `make demo-files` builds a separate Landlock-only binary so you can try the
 filesystem policy without installing an eBPF toolchain. For the full build,
@@ -77,13 +78,18 @@ If an attacker hides a prompt injection inside a GitHub issue or an MCP tool des
 +-------------------------------------------------------------------+
 ```
 
-> **Rootless fallback:** On hosts without `CONFIG_BPF_LSM=y`, `agentfw` degrades gracefully to the egress taint proxy and optional Linux **Landlock LSM** (`--landlock`) filesystem confinement.
+> **Fails closed:** In `mode: enforce`, `agentfw run` refuses to start the agent when the eBPF LSM cannot load, unless you pass `--landlock`. That flag confines the agent's files to `filesystem.allow_rw` with Linux **Landlock** (no root needed). Without eBPF, file deny, exec and socket rules are off and only Landlock and the egress proxy apply. When eBPF does load, `--landlock` adds Landlock on top.
 
 ---
 
 ## Quick Start
 
 ### 1. Build (Linux 5.7+ with `CONFIG_BPF_LSM=y` for full eBPF enforcement)
+
+The kernel must also have `bpf` in its active LSM list. Check with
+`cat /sys/kernel/security/lsm`. If `bpf` is missing, add it to the `lsm=` kernel
+boot parameter (on WSL2, `kernelCommandLine` in `.wslconfig`). To run agentfw
+inside a container, start the container with `--privileged`.
 
 ```bash
 # Generate vmlinux.h, compile eBPF CO-RE bytecode, and build the Go CLI

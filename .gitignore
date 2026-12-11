@@ -5,10 +5,8 @@
 /agentfw.exe
 *.o
 *.skel.h
-bpf/*_bpfel.go
-bpf/*_bpfeb.go
-bpf/*_bpfel.o
-bpf/*_bpfeb.o
+internal/ebpf/*_bpfel.go
+internal/ebpf/*_bpfeb.go
 bpf/vmlinux.h
 
 # IDE and OS
