@@ -6,6 +6,15 @@ on:
   pull_request:
 
 jobs:
+  file-read-demo:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - run: make demo-files
+
   linux-build-and-test:
     runs-on: ubuntu-24.04
     steps:

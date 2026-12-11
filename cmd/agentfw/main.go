@@ -165,15 +165,7 @@ func runWrapped(args []string) int {
 
 	mgr, ebpfErr := ebpf.NewManager(cfg, proxyPort)
 	if ebpfErr != nil {
-		fmt.Fprintf(os.Stderr, "[agentfw] eBPF LSM unavailable (%v) — running with egress proxy", ebpfErr)
-		if *useLandlock {
-			if llErr := sandbox.ApplyLandlock(cfg); llErr != nil {
-				fmt.Fprintf(os.Stderr, " (Landlock skipped: %v)", llErr)
-			} else {
-				fmt.Fprint(os.Stderr, " + Landlock sandbox")
-			}
-		}
-		fmt.Fprintln(os.Stderr)
+		fmt.Fprintf(os.Stderr, "[agentfw] eBPF LSM unavailable (%v) — running with egress proxy\n", ebpfErr)
 	} else {
 		defer mgr.Close()
 		fmt.Fprintf(os.Stderr, "[agentfw] eBPF LSM active (mode=%s, proxy=%s)\n", cfg.Mode, proxyAddr)
@@ -197,7 +189,12 @@ func runWrapped(args []string) int {
 		"AGENTFW_SESSION="+fmt.Sprintf("%d", sid),
 	)
 
-	if err := cmd.Start(); err != nil {
+	if ebpfErr != nil && *useLandlock {
+		err = startWithLandlock(cmd, cfg)
+	} else {
+		err = cmd.Start()
+	}
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "agentfw: start %q: %v\n", cmdArgs[0], err)
 		return 1
 	}
@@ -215,6 +212,22 @@ func runWrapped(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+func startWithLandlock(cmd *exec.Cmd, cfg *policy.Config) error {
+	started := make(chan error, 1)
+	go func() {
+		// Landlock restricts the calling OS thread. Fork the child on that same
+		// thread and let it retire when this goroutine returns.
+		runtime.LockOSThread()
+		if err := sandbox.ApplyLandlock(cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "[agentfw] Landlock skipped: %v\n", err)
+		} else {
+			fmt.Fprintln(os.Stderr, "[agentfw] Landlock sandbox active")
+		}
+		started <- cmd.Start()
+	}()
+	return <-started
 }
 
 func runMCP(args []string) int {

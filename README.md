@@ -8,6 +8,37 @@ Instead of relying on fragile prompt guardrails that can be bypassed by prompt i
 
 ---
 
+## Try one allowed and one blocked file read
+
+Use a Linux x86-64 or arm64 machine with Landlock enabled (kernel 5.13 or later),
+Go 1.23 or later, Make, and Python 3 at `/usr/bin/python3`. Run as your normal user.
+
+```sh
+git clone https://github.com/ab069/agentfw.git
+cd agentfw
+make demo-files
+```
+
+Look for these two lines:
+
+```text
+ALLOW allowed/sample.txt (read public sample)
+BLOCK private/sample.txt (permission denied)
+```
+
+The demo creates two readable files in a temporary directory. It runs Python
+through `agentfw run --landlock` with only the `allowed/` fixture directory in
+`filesystem.allow_rw`. The same process reads the first file and receives
+`EACCES` from Linux on the second. An unexpected result exits with an error.
+If the CLI reports `Landlock skipped`, check that your kernel and execution
+environment enable Landlock. The script removes its fixtures on exit.
+
+`make demo-files` builds a separate Landlock-only binary so you can try the
+filesystem policy without installing an eBPF toolchain. For the full build,
+see [Quick Start](#quick-start).
+
+---
+
 ## Why `agentfw` Exists (The "Lethal Trifecta")
 
 Modern AI coding agents and MCP servers often combine three dangerous capabilities:
