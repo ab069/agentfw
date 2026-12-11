@@ -47,7 +47,7 @@ type landlockPathBeneathAttr struct {
 	Pad           int32
 }
 
-// ApplyLandlock confines the current process (before execve) using rootless Linux Landlock LSM.
+// ApplyLandlock confines the calling OS thread and its future children using Linux Landlock.
 func ApplyLandlock(cfg *policy.Config) error {
 	handled := uint64(
 		landlockAccessFSExecute |

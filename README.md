@@ -8,6 +8,37 @@ Instead of relying on fragile prompt guardrails that can be bypassed by prompt i
 
 ---
 
+## Try one allowed and one blocked file read
+
+Use a Linux x86-64 or arm64 machine with Landlock enabled (kernel 5.13 or later),
+Go 1.23 or later, Make, and Python 3 at `/usr/bin/python3`. Run as your normal user.
+
+```sh
+git clone https://github.com/ab069/agentfw.git
+cd agentfw
+make demo-files
+```
+
+Look for these two lines:
+
+```text
+ALLOW allowed/sample.txt (read public sample)
+BLOCK private/sample.txt (permission denied)
+```
+
+The demo creates two readable files in a temporary directory. It runs Python
+through `agentfw run --landlock` with only the `allowed/` fixture directory in
+`filesystem.allow_rw`. The same process reads the first file and receives
+`EACCES` from Linux on the second. An unexpected result exits with an error.
+If the CLI reports `Landlock skipped`, check that your kernel and execution
+environment enable Landlock. The script removes its fixtures on exit.
+
+`make demo-files` builds a separate Landlock-only binary so you can try the
+filesystem policy without installing an eBPF toolchain. For the full build,
+see [Quick Start](#quick-start).
+
+---
+
 ## Why `agentfw` Exists (The "Lethal Trifecta")
 
 Modern AI coding agents and MCP servers often combine three dangerous capabilities:
@@ -18,7 +49,7 @@ Modern AI coding agents and MCP servers often combine three dangerous capabiliti
 If an attacker hides a prompt injection inside a GitHub issue or an MCP tool description, LLM-level guardrails fail—and the agent executes `cat ~/.aws/credentials` or exfiltrates secrets via `curl`.
 
 `agentfw` stops this at the **OS kernel + egress proxy** layer:
-- **Process-lineage tracking (`tp/sched/sched_process_fork`)**: Every child process spawned by the agent (`bash`, `python`, `curl`, `mcp-server`) inherits the same session ID and restrictions.
+- **Process-lineage tracking (`raw_tp/sched_process_fork`)**: Every child process spawned by the agent (`bash`, `python`, `curl`, `mcp-server`) inherits the same session ID and restrictions.
 - **Dynamic Session Tainting (`CLEAN` → `TAINTED`)**: Once an agent reads untrusted external web content or receives an untrusted MCP tool response, the session flips to `TAINTED` inside the eBPF hash map—locking `.env`/secrets, blocking `curl`/`ssh`/`scp`, and restricting egress strictly to approved LLM APIs.
 - **Kernel Enforcement (`lsm/file_open`, `lsm/bprm_check_security`, `lsm/socket_connect`)**: Blocks credential reads, dangerous binaries, cloud metadata IMDS (`169.254.169.254`), and RFC1918 lateral movement with `-EPERM`.
 - **Transparent `stdio` MCP Inspector (`agentfw mcp`)**: Scans `tools/list` responses for hidden tool-poisoning payloads (`<IMPORTANT>`, `ignore previous instructions`, credential paths, zero-width spoofing) and taints the session on untrusted `tools/call` outputs.
@@ -39,7 +70,7 @@ If an attacker hides a prompt injection inside a GitHub issue or an MCP tool des
 ================================|=================================== Kernel Boundary
 +-------------------------------v-----------------------------------+
 |  eBPF CO-RE Programs (bpf/agentfw.bpf.c)                          |
-|  - tp/sched/sched_process_fork  -> Inherit parent session ID      |
+|  - raw_tp/sched_process_fork    -> Inherit parent session ID      |
 |  - lsm/bprm_check_security      -> Block forbidden binaries       |
 |  - lsm/file_open                -> Block ~/.ssh, ~/.aws, .env     |
 |  - lsm/socket_connect           -> Block IMDS, RFC1918, raw IP    |

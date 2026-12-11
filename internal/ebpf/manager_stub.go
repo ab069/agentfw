@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux || noebpf
 
 package ebpf
 
@@ -9,7 +9,7 @@ import (
 	"github.com/ab069/agentfw/internal/policy"
 )
 
-var ErrUnsupportedOS = errors.New("eBPF LSM kernel enforcement requires Linux (5.7+ with CONFIG_BPF_LSM=y)")
+var ErrUnsupportedOS = errors.New("this binary was built without the Linux eBPF backend")
 
 type Manager struct{}
 
